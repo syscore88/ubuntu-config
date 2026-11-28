@@ -610,16 +610,14 @@ SYSTEM_PKGS=(
     libreoffice krita krita-l10n mixxx kdenlive soundconverter gimp audacity
     vim dconf-editor hunspell-pl bleachbit profile-sync-daemon git build-essential
     unrar-free mc btrfs-progs exfatprogs ntfs-3g os-prober ghostwriter
-    adb fastboot fsarchiver inxi pv rsync qmmp vlc vlc-plugin-access-extra
+    adb fastboot fsarchiver inxi pv rsync audacious vlc vlc-plugin-access-extra
     7zip makeself zenity innoextract needrestart flatpak timeshift
     python3-defusedxml python3-packaging python3-pip pipx python3-tqdm
-    libayatana-appindicator3-1 gamemode mangohud
+    libayatana-appindicator3-1 gamemode mangohud wine
     vkd3d-compiler winetricks gcc make cmake meson ninja-build
     zsh zsh-syntax-highlighting zsh-autosuggestions fastfetch
     cdemu-client cdemu-daemon vhba-dkms zram-tools
-    pkg-config gnome-disk-utility g++ clang llvm
-    wine wine64
-    handbrake handbrake-cli
+    pkg-config gnome-disk-utility g++ clang llvm handbrake handbrake-cli
     virt-manager qemu-system qemu-utils libvirt-daemon-system libvirt-clients
     qt6-qpa-plugins libqt6quick6 qml6-module-qtquick-controls
     qml6-module-qtquick-layouts qml6-module-qtquick-window
@@ -628,7 +626,7 @@ SYSTEM_PKGS=(
 )
 
 PKGS_32BIT=(
-    libpulse0:i386 libopenal1:i386 wine32:i386
+    libpulse0:i386 libopenal1:i386
     libgamemode0:i386 libgamemodeauto0:i386
     libpipewire-0.3-0t64:i386 pipewire-alsa:i386 libasound2-plugins:i386
     libxrandr2:i386 libxrender1:i386
