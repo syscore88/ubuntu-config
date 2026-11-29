@@ -696,6 +696,308 @@ for f in /etc/xdg/autostart/gcdemu.desktop /etc/xdg/autostart/cdemu.desktop /usr
 done
 pkill -f gcdemu 2>/dev/null || true
 
+setup_cdemu_context_menu() {
+    local bin_dir="$HOME/.local/bin"
+    local helper="$bin_dir/cdemu-helper.sh"
+    local mime_type="application/x-cdemu-image"
+    local ext_list_noiso="bin cue nrg mds mdf ccd cdi b6t b5t isz img"
+    local mime_type_iso="application/x-cd-image"
+    local ext_list_iso="iso"
+    local ext_list="${ext_list_iso} ${ext_list_noiso}"
+    local ext_glob_semi=""
+    local e
+    for e in $ext_list; do ext_glob_semi="${ext_glob_semi}*.${e};"; done
+
+    mkdir -p "$bin_dir" "$HOME/.local/share/mime/packages"
+
+    cat > "$HOME/.local/share/mime/packages/cdemu-images.xml" << XMLEOF
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="${mime_type}">
+    <comment>CD/DVD disc image (CDEmu)</comment>
+    <comment xml:lang="pl">Obraz płyty CD/DVD (CDEmu)</comment>
+$(for e in $ext_list_noiso; do echo "    <glob pattern=\"*.${e}\" weight=\"100\"/>"; done)
+  </mime-type>
+</mime-info>
+XMLEOF
+
+    if command -v update-mime-database >/dev/null 2>&1; then
+        update-mime-database "$HOME/.local/share/mime" >/dev/null 2>&1 || true
+    fi
+
+    cat > "$helper" << 'HELPEREOF'
+#!/bin/bash
+
+set -uo pipefail
+
+sys_lang="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"
+if [[ "$sys_lang" == pl* ]]; then
+    HELPER_LANG="pl"
+else
+    HELPER_LANG="en"
+fi
+
+msg() { [[ "$HELPER_LANG" == "pl" ]] && echo "$1" || echo "$2"; }
+
+ACTION="${1:-}"
+shift || true
+
+notify() {
+    if have_notify=$(command -v notify-send 2>/dev/null); then
+        "$have_notify" -i media-optical "CDEmu" "$1"
+    else
+        echo "$1"
+    fi
+}
+
+if ! command -v cdemu >/dev/null 2>&1; then
+    notify "$(msg "Nie znaleziono polecenia 'cdemu'. Zainstaluj cdemu-daemon i cdemu-client." "Command 'cdemu' not found. Please install cdemu-daemon and cdemu-client.")"
+    exit 1
+fi
+
+if [ "$#" -eq 0 ]; then
+    msg "Nie podano pliku obrazu." "No image file specified." >&2
+    exit 1
+fi
+
+case "$ACTION" in
+    mount)
+        for IMAGE in "$@"; do
+            DEV=$(cdemu status 2>/dev/null | awk '$1 ~ /^[0-9]+$/ && $2=="False" {print $1; exit}')
+            if [ -z "$DEV" ]; then
+                notify "$(msg "Brak wolnych napędów CDEmu. Dodaj napęd: cdemu add-device" "No free CDEmu devices available. Add a device: cdemu add-device")"
+                exit 1
+            fi
+            if cdemu load "$DEV" "$IMAGE"; then
+                notify "$(msg "Zamontowano: $(basename "$IMAGE") (napęd $DEV)" "Mounted: $(basename "$IMAGE") (device $DEV)")"
+            else
+                notify "$(msg "Błąd montowania: $(basename "$IMAGE")" "Failed to mount: $(basename "$IMAGE")")"
+            fi
+        done
+        ;;
+    unmount)
+        for IMAGE in "$@"; do
+            BASE=$(basename "$IMAGE")
+            DEV=$(cdemu status 2>/dev/null | awk -v b="$BASE" '$1 ~ /^[0-9]+$/ && $2=="True" && index($0,b) {print $1; exit}')
+            if [ -z "$DEV" ]; then
+                DEV=$(cdemu status 2>/dev/null | awk '$1 ~ /^[0-9]+$/ && $2=="True" {print $1}')
+                DEV=$(echo "$DEV" | head -n1)
+            fi
+            if [ -z "$DEV" ]; then
+                notify "$(msg "Nie znaleziono zamontowanego obrazu: $BASE" "No mounted image found: $BASE")"
+                continue
+            fi
+            if cdemu unload "$DEV"; then
+                notify "$(msg "Odmontowano: $BASE (napęd $DEV)" "Unmounted: $BASE (device $DEV)")"
+            else
+                notify "$(msg "Błąd odmontowania: $BASE" "Failed to unmount: $BASE")"
+            fi
+        done
+        ;;
+    *)
+        msg "Użycie: $0 {mount|unmount} plik_obrazu [plik_obrazu ...]" "Usage: $0 {mount|unmount} image_file [image_file ...]" >&2
+        exit 1
+        ;;
+esac
+HELPEREOF
+    chmod +x "$helper"
+
+    local native_integration=false
+
+    if command -v dolphin >/dev/null 2>&1; then
+        local kde_dir="$HOME/.local/share/kio/servicemenus"
+        mkdir -p "$kde_dir"
+        cat > "$kde_dir/cdemu.desktop" << KDEEOF
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin,FileManager/ServiceMenu
+MimeType=${mime_type};
+Actions=cdemuMount;cdemuUnmount;
+X-KDE-Priority=TopLevel
+X-KDE-Submenu=CDEmu
+
+[Desktop Action cdemuMount]
+Name=Mount image in CDEmu
+Name[pl]=Zamontuj obraz w CDEmu
+Icon=media-optical
+Exec=${helper} mount %F
+
+[Desktop Action cdemuUnmount]
+Name=Unmount image from CDEmu
+Name[pl]=Odmontuj obraz z CDEmu
+Icon=media-eject
+Exec=${helper} unmount %F
+KDEEOF
+        chmod +x "$kde_dir/cdemu.desktop"
+        native_integration=true
+    fi
+
+    if command -v thunar >/dev/null 2>&1; then
+        local uca="$HOME/.config/Thunar/uca.xml"
+        local thunar_mount_name
+        local thunar_unmount_name
+        thunar_mount_name="$(_pick_msg "Zamontuj obraz w CDEmu" "Mount image in CDEmu")"
+        thunar_unmount_name="$(_pick_msg "Odmontuj obraz z CDEmu" "Unmount image from CDEmu")"
+        mkdir -p "$HOME/.config/Thunar"
+        if [ ! -f "$uca" ]; then
+            cat > "$uca" << 'UCABASEEOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<actions>
+</actions>
+UCABASEEOF
+        fi
+        if ! grep -q "cdemu-helper.sh" "$uca" 2>/dev/null && command -v python3 >/dev/null 2>&1; then
+            python3 - "$uca" "$helper" "$ext_glob_semi" "$thunar_mount_name" "$thunar_unmount_name" << 'PYEOF' || true
+import sys
+uca_path, helper, patterns, mount_name, unmount_name = sys.argv[1:6]
+with open(uca_path, "r", encoding="utf-8") as f:
+    content = f.read()
+
+new_actions = f"""
+  <action>
+    <icon>media-optical</icon>
+    <name>{mount_name}</name>
+    <unique-id>cdemu-mount-1</unique-id>
+    <command>{helper} mount %F</command>
+    <patterns>{patterns}</patterns>
+    <startup-notify/>
+    <directories/>
+    <audio-files/>
+    <image-files/>
+    <other-files/>
+    <text-files/>
+    <video-files/>
+  </action>
+  <action>
+    <icon>media-eject</icon>
+    <name>{unmount_name}</name>
+    <unique-id>cdemu-unmount-1</unique-id>
+    <command>{helper} unmount %F</command>
+    <patterns>{patterns}</patterns>
+    <startup-notify/>
+    <directories/>
+    <audio-files/>
+    <image-files/>
+    <other-files/>
+    <text-files/>
+    <video-files/>
+  </action>
+"""
+content = content.replace("</actions>", new_actions + "</actions>")
+with open(uca_path, "w", encoding="utf-8") as f:
+    f.write(content)
+PYEOF
+        fi
+        native_integration=true
+    fi
+
+    if command -v nemo >/dev/null 2>&1; then
+        local nemo_dir="$HOME/.local/share/nemo/actions"
+        local nemo_ext="${ext_list// /;};"
+        mkdir -p "$nemo_dir"
+        cat > "$nemo_dir/cdemu-mount.nemo_action" << NEMOEOF
+[Nemo Action]
+Name=Mount image in CDEmu
+Name[pl]=Zamontuj obraz w CDEmu
+Comment=Mount selected disc image in a CDEmu virtual drive
+Comment[pl]=Montuje wybrany obraz płyty w wirtualnym napędzie CDEmu
+Exec=${helper} mount %F
+Icon-Name=media-optical
+Selection=NotNone
+Extensions=${nemo_ext}
+NEMOEOF
+        cat > "$nemo_dir/cdemu-unmount.nemo_action" << NEMOEOF2
+[Nemo Action]
+Name=Unmount image from CDEmu
+Name[pl]=Odmontuj obraz z CDEmu
+Comment=Unmount selected disc image from CDEmu
+Comment[pl]=Odmontowuje wybrany obraz płyty z CDEmu
+Exec=${helper} unmount %F
+Icon-Name=media-eject
+Selection=NotNone
+Extensions=${nemo_ext}
+NEMOEOF2
+        chmod +x "$nemo_dir/cdemu-mount.nemo_action" "$nemo_dir/cdemu-unmount.nemo_action"
+        native_integration=true
+    fi
+
+    if command -v pcmanfm-qt >/dev/null 2>&1; then
+        local lxqt_dir="$HOME/.local/share/file-manager/actions"
+        mkdir -p "$lxqt_dir"
+        cat > "$lxqt_dir/cdemu-mount.desktop" << LXQTEOF
+[Desktop Entry]
+Type=Action
+Name=Mount image in CDEmu
+Name[pl]=Zamontuj obraz w CDEmu
+Icon=media-optical
+Profiles=cdemuMountProfile;
+
+[X-Action-Profile cdemuMountProfile]
+MimeTypes=${mime_type};${mime_type_iso};
+Exec=${helper} mount %F
+LXQTEOF
+        cat > "$lxqt_dir/cdemu-unmount.desktop" << LXQTEOF2
+[Desktop Entry]
+Type=Action
+Name=Unmount image from CDEmu
+Name[pl]=Odmontuj obraz z CDEmu
+Icon=media-eject
+Profiles=cdemuUnmountProfile;
+
+[X-Action-Profile cdemuUnmountProfile]
+MimeTypes=${mime_type};${mime_type_iso};
+Exec=${helper} unmount %F
+LXQTEOF2
+        chmod +x "$lxqt_dir/cdemu-mount.desktop" "$lxqt_dir/cdemu-unmount.desktop"
+        native_integration=true
+    fi
+
+    local app_dir="$HOME/.local/share/applications"
+    if [ "$native_integration" = false ]; then
+        mkdir -p "$app_dir"
+        cat > "$app_dir/cdemu-mount.desktop" << APPEOF
+[Desktop Entry]
+Type=Application
+Name=CDEmu — Mount image
+Name[pl]=CDEmu — zamontuj obraz
+Comment=Mount disc image in a CDEmu virtual drive
+Comment[pl]=Montuje obraz płyty w wirtualnym napędzie CDEmu
+Icon=media-optical
+Exec=${helper} mount %F
+Terminal=false
+NoDisplay=true
+MimeType=${mime_type};${mime_type_iso};
+Categories=Utility;
+APPEOF
+        cat > "$app_dir/cdemu-unmount.desktop" << APPEOF2
+[Desktop Entry]
+Type=Application
+Name=CDEmu — Unmount image
+Name[pl]=CDEmu — odmontuj obraz
+Comment=Unmount disc image from CDEmu
+Comment[pl]=Odmontowuje obraz płyty z CDEmu
+Icon=media-eject
+Exec=${helper} unmount %F
+Terminal=false
+NoDisplay=true
+MimeType=${mime_type};${mime_type_iso};
+Categories=Utility;
+APPEOF2
+        chmod +x "$app_dir/cdemu-mount.desktop" "$app_dir/cdemu-unmount.desktop"
+        if command -v update-desktop-database >/dev/null 2>&1; then
+            update-desktop-database "$app_dir" >/dev/null 2>&1 || true
+        fi
+    else
+        if [ -f "$app_dir/cdemu-mount.desktop" ] || [ -f "$app_dir/cdemu-unmount.desktop" ]; then
+            rm -f "$app_dir/cdemu-mount.desktop" "$app_dir/cdemu-unmount.desktop"
+            if command -v update-desktop-database >/dev/null 2>&1; then
+                update-desktop-database "$app_dir" >/dev/null 2>&1 || true
+            fi
+        fi
+    fi
+}
+setup_cdemu_context_menu
+
 mkdir -p "$DEB_DIR"
 download_deb() { wget -q --timeout=30 -O "$3" "$2" || { rm -f "$3"; FAILED_PACKAGES+=("$1"); }; }
 get_github_deb_url() { local j; j="$(curl -sfL "https://api.github.com/repos/${1}/releases/latest" 2>/dev/null || true)"; grep -m1 "\"browser_download_url\".*${2}\"" <<< "$j" | cut -d '"' -f 4 || true; }
