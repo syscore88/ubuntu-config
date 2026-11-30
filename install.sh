@@ -616,7 +616,7 @@ SYSTEM_PKGS=(
     libayatana-appindicator3-1 gamemode mangohud wine
     vkd3d-compiler winetricks gcc make cmake meson ninja-build
     zsh zsh-syntax-highlighting zsh-autosuggestions fastfetch
-    cdemu-client cdemu-daemon vhba-dkms zram-tools
+    cdemu-client cdemu-daemon zram-tools
     pkg-config gnome-disk-utility g++ clang llvm handbrake handbrake-cli
     virt-manager qemu-system qemu-utils libvirt-daemon-system libvirt-clients
     qt6-qpa-plugins libqt6quick6 qml6-module-qtquick-controls
