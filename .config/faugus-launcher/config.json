@@ -17,15 +17,13 @@
     "zoom-enabled": "True",
     "logging-enabled": "False",
     "auto-create-shortcuts": "False",
-    "wayland-driver": "True",
-    "wow64-enabled": "False",
     "language": "pl",
     "logging-warning": "False",
     "show-hidden": "False",
     "automatic-updates": "False",
-    "show-donate": "True",
-    "donate-last": "",
-    "playtime": "2036",
+    "show-donate": "False",
+    "donate-last": "2026-11",
+    "playtime": "24708",
     "gamepad-navigation": "False",
     "minimized-startup-enabled": "False",
     "categories-enabled": "False",
@@ -69,5 +67,8 @@
     "interface-sounds-custom-warning": "",
     "gpu": "",
     "auto-hide-enabled": "False",
-    "discord-rpc-enabled": "False"
+    "discord-rpc-enabled": "False",
+    "wayland": "False",
+    "wow64": "False",
+    "hide-title-bar": "False"
 }
