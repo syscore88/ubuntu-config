@@ -574,7 +574,7 @@ SYSTEM_PKGS=(
     python3-defusedxml python3-packaging python3-pip pipx python3-tqdm
     libayatana-appindicator3-1 gamemode mangohud wine
     vkd3d-compiler winetricks gcc make cmake meson ninja-build
-    zsh zsh-syntax-highlighting zsh-autosuggestions fastfetch
+    zsh zsh-syntax-highlighting zsh-autosuggestions fastfetch command-not-found apt-file
     cdemu-client cdemu-daemon zram-tools
     pkg-config gnome-disk-utility g++ clang llvm handbrake handbrake-cli
     virt-manager qemu-system qemu-utils libvirt-daemon-system libvirt-clients
@@ -1110,6 +1110,11 @@ fi
 show_progress 11 $TOTAL_STEPS "$MSG_PHASE_3"
 
 sudo systemctl enable --now fstrim.timer || true
+if command -v apt-file &>/dev/null; then
+    sudo apt-get -o DPkg::Lock::Timeout=300 update || true
+    echo 'APT::Periodic::Update-Package-Lists "1";' | sudo tee /etc/apt/apt.conf.d/99-update-package-lists >/dev/null || true
+    sudo systemctl enable --now apt-daily.timer || true
+fi
 sudo systemctl enable --now bluetooth || true
 echo "options btusb enable_autosuspend=0" | sudo tee /etc/modprobe.d/btusb.conf > /dev/null
 
@@ -1259,6 +1264,13 @@ if command -v zsh &>/dev/null; then
                 echo ""
                 echo "source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
                 echo "source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh"
+            } >> ~/.zshrc
+        fi
+
+        if ! grep -q "zsh_command_not_found" ~/.zshrc; then
+            {
+                echo ""
+                echo "source /etc/zsh_command_not_found"
             } >> ~/.zshrc
         fi
     fi
